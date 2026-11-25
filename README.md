@@ -26,3 +26,8 @@ python [archivo.py] --plot false --duration_sec [tiempo]
 
 - [ ] Usar sensores para evitar paredes
 - [ ] Establecer las observaciones para el RL
+
+- [ ] Empezar a entrenar modelo
+- [ ] Coste energetico
+- [ ] Que la accion se parezca a uno real (el modelo lo hara solo)
+- [ ] https://www.dfrobot.com/product-1125.html
