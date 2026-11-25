@@ -15,8 +15,8 @@ from navigation import action_towards_goal, action_with_local_avoidance
 # ----- Simulation -----
 GUI = True
 SIMULATION_DURATION_SECONDS = 10
-PYB_FREQUENCY_HZ = 240
-CONTROL_FREQUENCY_HZ = 120    # Velocidad de actualizacion de sensores base : 48
+PYB_FREQUENCY_HZ = 120
+CONTROL_FREQUENCY_HZ = 60    # Velocidad de actualizacion de sensores base : 48
 
 PLANNER_FREQ_HZ = 20
 
@@ -47,7 +47,7 @@ LIDAR_ELEVATION_ANGLES = (
     0.0,
     np.pi/6,
 )
-LIDAR_DEBUG = False
+LIDAR_DEBUG = True
 
 # ----- Local map -----
 DRONE_RADIUS = 0.06
@@ -61,7 +61,7 @@ LOOKAHEAD_DISTANCE = 0.35
 MIN_ALTITUDE = 0.1
 
 # ----- Scenario -----
-SCENARIO_PATH = "scenarios/empty.json"
+SCENARIO_PATH = "scenarios/vertical_corridor.json"
 
 
 def run():
@@ -89,7 +89,7 @@ def run():
 
     pybullet_client = env.getPyBulletClient()
     drone_id = env.getDroneIds()[0]
-    
+
     velocity_debug_id = -1
     command_debug_id = -1
 
@@ -170,14 +170,14 @@ def run():
                 local_map.add_obstacle(detection["position"])
 
         if step % planner_update_steps == 0:
-            
+
             next_action, goal_reached = action_with_local_avoidance(
                 current_pos,
                 end_position,
                 local_map,
                 SPEED_FRACTION,
                 LOOKAHEAD_DISTANCE,
-                MIN_ALTITUDE
+                min_altitude=MIN_ALTITUDE
             )
 
         action[0] = next_action
