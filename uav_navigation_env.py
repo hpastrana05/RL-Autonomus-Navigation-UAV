@@ -71,7 +71,9 @@ class UAVNavigationEnv:
             current_pos = observation[0, 0:3]
             if current_pos <= self.end_position:
                 return 
-            
+
+        if not observation: return
+        
         commanded_vel = action[0,:3] * action[0,3]
         
         current_pos = observation[0, 0:3]
