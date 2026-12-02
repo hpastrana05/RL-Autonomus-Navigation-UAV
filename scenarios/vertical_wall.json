@@ -1,5 +1,6 @@
 {
   "name": "vertical_wall",
+  "max_time": 30.0,
   "start": {
     "position": [0.0, 0.0, 0.1],
     "orientation": [0.0, 0.0, 0.0]
