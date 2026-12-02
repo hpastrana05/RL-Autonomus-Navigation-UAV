@@ -19,6 +19,9 @@ class UAVNavigationEnv(gym.Env):
         gui=False,
         pyb_freq=240,
         ctrl_freq=60,
+        drone_radius=0.06,
+        preferred_margin=0.35,
+        goal_tolerance=0.15,
         show_vectors=False,
         show_lidar=False,
     ):
@@ -45,7 +48,14 @@ class UAVNavigationEnv(gym.Env):
         self.max_time = self.scenario["max_time"]
         self.max_steps = int(self.max_time * ctrl_freq)
 
-        self.goal_tolerance = 0.15
+
+        self.drone_radius = drone_radius
+        self.preferred_margin = preferred_margin
+        self.preferred_clearance = self.drone_radius + self.preferred_margin
+        
+        self.proximity_penalty_weight = 0.01
+        
+        self.goal_tolerance = goal_tolerance
         self.current_step = 0
         self.previous_distance = None
 
@@ -110,6 +120,12 @@ class UAVNavigationEnv(gym.Env):
             min_range=0.1,
             debug=self.show_lidar
         )
+
+    def _scan_lidar(self, drone_state):
+        position = drone_state[0, 0:3]
+        quaternion = drone_state[0, 3:7]
+
+        return self.lidar.scan(position, quaternion)
     
     def _create_obstacles(self):
         """Adds obstacles to enviroment"""
@@ -172,16 +188,29 @@ class UAVNavigationEnv(gym.Env):
             commanded_velocity,
             color=(1.0, 1.0, 0.0)
         )
+
+    def _has_collision(self):
+        client_id = self.env.getPyBulletClient()
+        drone_id = self.env.getDroneIds()[0]
+
+        for obstacle_id in self.obstacle_ids:
+            contacts = p.getContactPoints(
+                bodyA=drone_id,
+                bodyB=obstacle_id,
+                physicsClientId=client_id,
+            )
+
+            if contacts:
+                return True
+
+        return False
         
-    def _get_observation(self, drone_state):
+    def _get_observation(self, drone_state, detections):
         position = drone_state[0, 0:3]
-        height = position[2:3]
-        quaternion = drone_state[0, 3:7]
+        height = position[2:3]        
         velocity = drone_state[0, 10:13]
 
         direction_to_goal = self.goal_position - position
-
-        detections = self.lidar.scan(position, quaternion)
 
         lidar_distances = np.array(
             [detection["distance"] for detection in detections],
@@ -192,11 +221,32 @@ class UAVNavigationEnv(gym.Env):
             [height, direction_to_goal, velocity, lidar_distances]
         ).astype(np.float32)
 
-    def _calculate_reward(self, progress, goal_reached, collision):
-        progress_reward = 5.0 * progress
-        time_penalty = -0.001
+    def _proximity_penalty(self, detections):
+        obstacle_distances = [
+            detection["distance"] for detection in detections if detection["obstacle_id"] in self.obstacle_ids
+        ]
 
-        reward = progress_reward + time_penalty
+        if not obstacle_distances:
+            return 0.0
+
+        closest_distance = min(obstacle_distances)
+
+        proximity = np.clip(
+            (self.preferred_clearance - closest_distance)
+            / self.preferred_clearance,
+            0.0,
+            1.0
+        )
+
+        return float(self.proximity_penalty_weight * proximity)
+    
+    def _calculate_reward(self, progress, goal_reached, collision, detections):
+        progress_reward = 5.0 * progress
+        time_penalty = 0.001
+
+        proximity_penalty = self._proximity_penalty(detections)
+
+        reward = progress_reward - time_penalty - proximity_penalty
 
         if goal_reached:
             reward += 10.0
@@ -219,7 +269,10 @@ class UAVNavigationEnv(gym.Env):
             self.goal_position - drone_state[0, 0:3]
         )
 
-        return self._get_observation(drone_state), info
+        detections = self._scan_lidar(drone_state)
+        observation = self._get_observation(drone_state, detections)
+        
+        return observation, info
     
     def step(self, action):
         action = np.asarray(action, dtype=np.float32)
@@ -236,9 +289,12 @@ class UAVNavigationEnv(gym.Env):
         self.previous_distance = distance
 
         goal_reached = bool(distance < self.goal_tolerance)
-        collision = False
+        collision = self._has_collision()
 
-        reward = self._calculate_reward(progress, goal_reached, collision)
+        detections = self._scan_lidar(drone_state)
+
+
+        reward = self._calculate_reward(progress, goal_reached, collision, detections)
         
         terminated = goal_reached or collision
         truncated = bool(self.current_step >= self.max_steps)
@@ -250,8 +306,10 @@ class UAVNavigationEnv(gym.Env):
             "collision": collision
         }
 
+
+
         return (
-            self._get_observation(drone_state),
+            self._get_observation(drone_state, detections),
             reward,
             terminated,
             truncated,

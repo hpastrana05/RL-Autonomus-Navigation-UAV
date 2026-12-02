@@ -8,8 +8,8 @@ from stable_baselines3.common.monitor import Monitor
 from uav_navigation_env import UAVNavigationEnv
 
 
-SCENARIO_PATH = "scenarios/empty.json"
-MODEL_PATH = "models/ppo_uav_first"
+SCENARIO_PATH = "scenarios/obstacle_in_path.json"
+MODEL_PATH = "models/ppo_uav_obstacle"
 TOTAL_TIMESTEPS = 100_000
 
 def train():
@@ -40,7 +40,7 @@ def train():
         env.close()
 
 def watch():
-    env = UAVNavigationEnv(SCENARIO_PATH, gui=True, show_vectors=True, show_lidar=False)
+    env = UAVNavigationEnv(SCENARIO_PATH, gui=True, show_vectors=True, show_lidar=True)
 
     try:
         model = PPO.load(MODEL_PATH)
@@ -65,5 +65,5 @@ def watch():
         env.close()
 
 if __name__ == "__main__":
-    #train()
+    train()
     watch()
