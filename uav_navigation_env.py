@@ -185,13 +185,10 @@ class UAVNavigationEnv(gym.Env):
         terminated = goal_reached or collision
         truncated = bool(self.current_step >= self.max_steps)
 
-        if terminated:
-            reward += 10.0
-
         info = {
             **info,
             "distance_to_goal": float(distance),
-            "is_success": terminated,
+            "is_success": goal_reached,
             "collision": collision
         }
 
