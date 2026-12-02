@@ -1,9 +1,11 @@
 import gymnasium as gym
 import numpy as np
+import pybullet as p
 from gymnasium import spaces
 
 from gym_pybullet_drones.envs.VelocityAviary import VelocityAviary
 from gym_pybullet_drones.utils.enums import DroneModel, Physics
+from sympy.printing.pretty.pretty_symbology import line_width
 
 from obstacle_builder import create_box_obstacle
 from scenario_loader import load_scenario
@@ -17,6 +19,8 @@ class UAVNavigationEnv(gym.Env):
         gui=False,
         pyb_freq=240,
         ctrl_freq=60,
+        show_vectors=False,
+        show_lidar=False,
     ):
         super().__init__()
 
@@ -44,6 +48,9 @@ class UAVNavigationEnv(gym.Env):
         self.goal_tolerance = 0.15
         self.current_step = 0
         self.previous_distance = None
+
+        self.show_vectors = show_vectors and gui
+        self.show_lidar = show_lidar and gui
 
         # Creates the enviroment of the simulation
         self.env = VelocityAviary(
@@ -90,6 +97,8 @@ class UAVNavigationEnv(gym.Env):
         )
 
         self.obstacle_ids = []
+        self.velocity_debug_id = -1
+        self.command_debug_id = -1
 
     def _create_lidar(self):
         self.lidar = LidarSensor(
@@ -99,7 +108,7 @@ class UAVNavigationEnv(gym.Env):
             ray_count=self.lidar_ray_count,
             elevation_angles= self.lidar_elevation_angles,
             min_range=0.1,
-            debug=False
+            debug=self.show_lidar
         )
     
     def _create_obstacles(self):
@@ -116,6 +125,54 @@ class UAVNavigationEnv(gym.Env):
             )
             self.obstacle_ids.append(obstacle_id)
 
+    def _draw_vector(self, debug_id, position, vector, color, scale=0.4):
+        position = np.asarray(position, dtype=float)
+        vector = np.asarray(vector, dtype=float)
+
+        vector_end = position + vector * scale
+
+        return p.addUserDebugLine(
+            position,
+            vector_end,
+            lineColorRGB=color,
+            lineWidth=3,
+            replaceItemUniqueId=debug_id,
+            physicsClientId=self.env.getPyBulletClient()
+        )
+
+    def _draw_debug_vectors(self, drone_state, action):
+        if not self.show_vectors:
+            return
+
+        position = drone_state[0, 0:3]
+        current_velocity = drone_state[0, 10:13]
+
+        direction = action[:3]
+        direction_norm = np.linalg.norm(direction)
+
+        if direction_norm > 0:
+            commanded_velocity = (
+                direction / direction_norm
+                * abs(action[3])
+                * self.env.SPEED_LIMIT
+            )
+        else:
+            commanded_velocity = np.zeros(3)
+
+        self.velocity_debug_id = self._draw_vector(
+            self.velocity_debug_id,
+            position,
+            current_velocity,
+            color=(0.0, 0.0, 1.0)
+        )
+
+        self.command_debug_id = self._draw_vector(
+            self.command_debug_id,
+            position,
+            commanded_velocity,
+            color=(1.0, 1.0, 0.0)
+        )
+        
     def _get_observation(self, drone_state):
         position = drone_state[0, 0:3]
         height = position[2:3]
@@ -168,6 +225,7 @@ class UAVNavigationEnv(gym.Env):
         action = np.asarray(action, dtype=np.float32)
 
         drone_state, _, _, _, info = self.env.step(action.reshape(1,4))
+        self._draw_debug_vectors(drone_state, action)
 
         self.current_step += 1
 
@@ -184,7 +242,7 @@ class UAVNavigationEnv(gym.Env):
         
         terminated = goal_reached or collision
         truncated = bool(self.current_step >= self.max_steps)
-
+        
         info = {
             **info,
             "distance_to_goal": float(distance),
